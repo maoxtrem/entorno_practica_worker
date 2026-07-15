@@ -1,0 +1,53 @@
+name: worker
+
+services:
+  proxy:  
+    image: nginx:stable-alpine
+    container_name: worker_proxy
+    working_dir: /var/www
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./config/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./config/nginx/snippets:/etc/nginx/snippets:ro
+      - ./config/nginx/certs:/etc/nginx/certs:ro
+      - ./apps:/var/www:ro  
+    restart: always
+  redis:
+    image: redis:alpine
+    container_name: worker_redis
+    command: ["redis-server", "--appendonly", "yes", "--save", "900", "1", "--save", "300", "10"]
+    volumes:
+      - ./config/redis:/data
+    restart: always
+
+  db:
+    image: mariadb:11.4
+    container_name: worker_db
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_ROOT_PASSWORD: admin
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./config/data_mariadb:/var/lib/mysql
+
+  app:
+    build:
+      context: .
+    container_name: worker_app
+    working_dir: /var/www/apps/app
+    environment:
+      COMPOSER_HOME: /tmp/composer
+      COMPOSER_CACHE_DIR: /tmp/composer/cache
+    volumes:
+      - ./apps:/var/www
+      - ./config/php/symfony.ini:/usr/local/etc/php/conf.d/symfony.ini:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    user: "${UID:-1000}:${GID:-1000}"
