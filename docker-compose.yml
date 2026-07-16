@@ -1,5 +1,16 @@
 name: worker
 
+x-app-base: &app_base
+  build:
+    context: .
+    dockerfile: Dockerfile
+  working_dir: /var/www/app
+  volumes:
+    - ./apps:/var/www
+    - ./config/php/symfony.ini:/usr/local/etc/php/conf.d/symfony.ini:ro
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  user: "${UID:-1000}:${GID:-1000}"
 services:
   proxy:  
     image: nginx:stable-alpine
@@ -36,18 +47,29 @@ services:
       - "3306:3306"
     volumes:
       - ./config/data_mariadb:/var/lib/mysql
-
+    restart: always
+  mercure:
+    image: dunglas/mercure:latest
+    container_name: worker_mercure
+    environment:
+      MERCURE_PUBLISHER_JWT_KEY: 4a7f2c9e13d5b8f04c6a1e9d2b7f3a5c8d1e4f6a9b2c7d0e3f5a8c1b4d6e9f2
+      MERCURE_SUBSCRIBER_JWT_KEY: 4a7f2c9e13d5b8f04c6a1e9d2b7f3a5c8d1e4f6a9b2c7d0e3f5a8c1b4d6e9f2
+      MERCURE_EXTRA_DIRECTIVES: |-
+        cors_origins *
+        anonymous
+        subscriptions
+    volumes:
+      - ./config/mercure/data:/data
+      - ./config/mercure/config:/config
   app:
-    build:
-      context: .
+    <<: *app_base
     container_name: worker_app
-    working_dir: /var/www/apps/app
     environment:
       COMPOSER_HOME: /tmp/composer
       COMPOSER_CACHE_DIR: /tmp/composer/cache
-    volumes:
-      - ./apps:/var/www
-      - ./config/php/symfony.ini:/usr/local/etc/php/conf.d/symfony.ini:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    user: "${UID:-1000}:${GID:-1000}"
+
+  app_work:
+    <<: *app_base
+    command: php bin/console messenger:consume async --time-limit=3600 --memory-limit=128M --limit=100 -vv
+    restart: always
+
